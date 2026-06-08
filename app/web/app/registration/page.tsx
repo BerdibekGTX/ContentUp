@@ -12,8 +12,10 @@ import {
   User, 
   Phone, 
   Check,
-  ChevronRight
+  ChevronRight,
+  Loader2
 } from "lucide-react"
+import { api } from "@/lib/api"
 
 const InstagramIcon = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -58,20 +60,39 @@ export default function RegistrationPage() {
     }
   }
 
-  const completeRegistration = () => {
-    // Save onboarding info to local storage
-    localStorage.setItem("user_profile", JSON.stringify({
+  const [isLoading, setIsLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState("")
+
+  const completeRegistration = async () => {
+    setIsLoading(true)
+    setErrorMsg("")
+
+    const socials = [];
+    if (tiktok.trim()) {
+      socials.push({ platform: "tiktok", username: tiktok.trim() });
+    }
+    if (instagram.trim()) {
+      socials.push({ platform: "instagram", username: instagram.trim() });
+    }
+
+    const payload = {
       name,
-      role,
+      specialization: role,
       dob,
       gender,
       phone,
-      tiktok,
-      instagram
-    }))
-    
-    // Redirect to the dashboard
-    router.push("/app")
+      socials
+    };
+
+    try {
+      const updatedUser = await api.completeProfile(payload)
+      localStorage.setItem("user", JSON.stringify(updatedUser))
+      router.push("/app")
+    } catch (err: any) {
+      setErrorMsg(err.message || "Произошла ошибка при сохранении профиля")
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const progressPercentage = (step / 5) * 100
@@ -312,11 +333,18 @@ export default function RegistrationPage() {
             </div>
           )}
 
+          {errorMsg && (
+            <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-2xl text-xs text-red-500 font-semibold text-center">
+              {errorMsg}
+            </div>
+          )}
+
           {/* Footer Navigation Buttons inside the Card */}
           <div className="mt-6 pt-5 border-t border-border flex flex-col gap-2.5">
             <button
               onClick={nextStep}
               disabled={
+                isLoading ||
                 (step === 1 && !name.trim()) ||
                 (step === 2 && !role) ||
                 (step === 3 && (!dob || !gender)) ||
@@ -324,14 +352,21 @@ export default function RegistrationPage() {
               }
               className="w-full bg-foreground text-background py-3.5 px-4 rounded-full font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>{step === 5 ? "Завершить" : "Продолжить"}</span>
-              <ChevronRight className="w-4 h-4" />
+              {isLoading && step === 5 ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <span>{step === 5 ? "Завершить" : "Продолжить"}</span>
+                  <ChevronRight className="w-4 h-4" />
+                </>
+              )}
             </button>
             
             {step === 5 && (
               <button
                 onClick={completeRegistration}
-                className="w-full bg-transparent hover:bg-muted text-muted-foreground hover:text-foreground py-2.5 px-4 rounded-full font-semibold text-sm transition-colors text-center cursor-pointer"
+                disabled={isLoading}
+                className="w-full bg-transparent hover:bg-muted text-muted-foreground hover:text-foreground py-2.5 px-4 rounded-full font-semibold text-sm transition-colors text-center cursor-pointer disabled:opacity-50"
               >
                 Пропустить этот шаг
               </button>

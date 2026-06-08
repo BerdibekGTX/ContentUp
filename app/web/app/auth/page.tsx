@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { ArrowLeft, Loader2, Sparkles } from "lucide-react"
+import { api } from "@/lib/api"
 
 export default function AuthPage() {
   const router = useRouter()
@@ -14,20 +15,37 @@ export default function AuthPage() {
   const [name, setName] = useState("")
   const [telegram, setTelegram] = useState("")
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [errorMsg, setErrorMsg] = useState("")
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
+    setErrorMsg("")
     
-    // Simulate API call and redirect to /app or /registration
-    setTimeout(() => {
-      setIsLoading(false)
+    try {
       if (isLogin) {
+        const response = await api.login({ email, password })
+        localStorage.setItem("token", response.token)
+        localStorage.setItem("user", JSON.stringify(response.user))
         router.push("/app")
       } else {
+        const response = await api.signup({
+          name,
+          telegram,
+          email,
+          password,
+          role: "creator"
+        })
+        localStorage.setItem("token", response.token)
+        localStorage.setItem("user", JSON.stringify(response.user))
         localStorage.setItem("temp_register_name", name)
         router.push("/registration")
       }
-    }, 1200)
+    } catch (err: any) {
+      setErrorMsg(err.message || "Произошла ошибка при авторизации")
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -83,6 +101,12 @@ export default function AuthPage() {
               Регистрация
             </button>
           </div>
+          
+          {errorMsg && (
+            <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-xs text-red-500 font-semibold text-center">
+              {errorMsg}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             {!isLogin && (

@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS submissions;
+DROP TABLE IF EXISTS campaigns;
+DROP TABLE IF EXISTS social_networks;
+DROP TABLE IF EXISTS users;

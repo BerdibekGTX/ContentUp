@@ -1,8 +1,9 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { api } from "@/lib/api"
 import {
   Search,
   SlidersHorizontal,
@@ -247,37 +248,121 @@ export default function AppDashboard() {
   const [submitSuccess, setSubmitSuccess] = useState(false)
 
   // Creator Profile State
-  const [profileName, setProfileName] = useState("Алишер")
-  const [profileTelegram, setProfileTelegram] = useState("@alisher_ugc")
-  const [profileEmail, setProfileEmail] = useState("alisher.creator@gmail.com")
-  const [profileWallet, setProfileWallet] = useState("Kaspi: 8-707-123-45-67")
+  const [profileName, setProfileName] = useState("")
+  const [profileTelegram, setProfileTelegram] = useState("")
+  const [profileEmail, setProfileEmail] = useState("")
+  const [profileWallet, setProfileWallet] = useState("")
+  const [profileBalance, setProfileBalance] = useState(0.0)
+  const [profileGender, setProfileGender] = useState("")
+  const [profileDob, setProfileDob] = useState("")
+  const [profileSpecialization, setProfileSpecialization] = useState("")
+  const [profilePhone, setProfilePhone] = useState("")
+  const [profileSocials, setProfileSocials] = useState<any[]>([])
+  const [profileTikTok, setProfileTikTok] = useState("")
+  const [profileInstagram, setProfileInstagram] = useState("")
   const [profileSaved, setProfileSaved] = useState(false)
 
-  // Active Submissions Track State (for statistics / dashboard feel)
-  const [submissions, setSubmissions] = useState<Array<{ campaignId: string; url: string; status: string; date: string }>>([
-    { campaignId: "3", url: "https://www.tiktok.com/@alisher_ugc/video/739102941", status: "В обработке", date: "Сегодня" },
-    { campaignId: "7", url: "https://www.instagram.com/reel/C8a129kLp0/", status: "Одобрено", date: "Вчера" }
-  ])
+  // Active Submissions Track State
+  const [submissions, setSubmissions] = useState<any[]>([])
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
 
-  // Filtered campaigns list based on query, platform and dropdowns
-  const filteredCampaigns = useMemo(() => {
-    return initialCampaigns.filter((c) => {
-      const matchesSearch =
-        c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.brand.toLowerCase().includes(searchQuery.toLowerCase())
-      
-      const matchesPlatform = selectedPlatform
-        ? c.platforms.includes(selectedPlatform.toLowerCase())
-        : true
+  const fetchProfile = async () => {
+    try {
+      const u = await api.getProfile()
+      setProfileName(u.name || "")
+      setProfileTelegram(u.telegram || "")
+      setProfileEmail(u.email || "")
+      setProfileWallet(u.wallet_info || "")
+      setProfileBalance(u.balance || 0.0)
+      setProfileGender(u.gender || "")
+      setProfileDob(u.dob || "")
+      setProfileSpecialization(u.specialization || "")
+      setProfilePhone(u.phone || "")
+      setProfileSocials(u.socials || [])
 
-      const matchesStatus =
-        statusFilter === "all" ? true : c.status === statusFilter
+      const tiktokNet = (u.socials || []).find((s: any) => s.platform === "tiktok")
+      const instagramNet = (u.socials || []).find((s: any) => s.platform === "instagram")
+      setProfileTikTok(tiktokNet ? tiktokNet.username : "")
+      setProfileInstagram(instagramNet ? instagramNet.username : "")
+    } catch (err: any) {
+      console.error("Failed to load profile:", err)
+      if (err.message && err.message.includes("401")) {
+        router.push("/auth")
+      }
+    }
+  }
 
-      const matchesCategory =
-        categoryFilter === "all" ? true : c.category === categoryFilter
+  const fetchCampaigns = async () => {
+    try {
+      const data = await api.listCampaigns({
+        platform: selectedPlatform || undefined,
+        category: categoryFilter !== "all" ? categoryFilter : undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        query: searchQuery || undefined
+      })
 
-      return matchesSearch && matchesPlatform && matchesStatus && matchesCategory
-    })
+      const formatTimeAgo = (dateStr: string) => {
+        if (!dateStr) return "недавно"
+        try {
+          const date = new Date(dateStr)
+          const now = new Date()
+          const diffMs = now.getTime() - date.getTime()
+          const diffMins = Math.floor(diffMs / 60000)
+          const diffHours = Math.floor(diffMins / 60)
+          const diffDays = Math.floor(diffHours / 24)
+          
+          if (diffMins < 1) return "только что"
+          if (diffMins < 60) {
+            return `${diffMins} мин. назад`
+          } else if (diffHours < 24) {
+            return `${diffHours} ч. назад`
+          } else {
+            return `${diffDays} дн. назад`
+          }
+        } catch (e) {
+          return "недавно"
+        }
+      }
+
+      const mapped = (data || []).map((c: any) => ({
+        ...c,
+        brand: c.brand_name || "ContentUp Brand",
+        brandLogo: c.brand_logo || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=80&h=80&fit=crop",
+        verified: c.brand_verified || false,
+        budgetCurrent: Number(c.budget_current) || 0,
+        budgetLimit: Number(c.budget_limit) || 0,
+        creators: String(c.creators_count || 0),
+        coverUrl: c.cover_url || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&h=400&fit=crop",
+        timeAgo: formatTimeAgo(c.created_at)
+      }))
+
+      setCampaigns(mapped)
+    } catch (err) {
+      console.error("Failed to load campaigns:", err)
+    }
+  }
+
+  const fetchSubmissions = async () => {
+    try {
+      const data = await api.getMySubmissions()
+      setSubmissions(data || [])
+    } catch (err) {
+      console.error("Failed to load submissions:", err)
+    }
+  }
+
+  useEffect(() => {
+    const token = localStorage.getItem("token")
+    if (!token) {
+      router.push("/auth")
+      return
+    }
+    fetchProfile()
+    fetchSubmissions()
+  }, [])
+
+  useEffect(() => {
+    fetchCampaigns()
   }, [searchQuery, selectedPlatform, statusFilter, categoryFilter])
 
   // Reset all filters
@@ -288,36 +373,59 @@ export default function AppDashboard() {
     setCategoryFilter("all")
   }
 
-  // Handle URL video submit
-  const handleUrlSubmit = (e: React.FormEvent) => {
+  const handleUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!submitUrl.trim() || !selectedCampaign) return
     setIsSubmitting(true)
-    setTimeout(() => {
-      setIsSubmitting(false)
+    try {
+      const sub = await api.submitLink({
+        campaign_id: selectedCampaign.id,
+        video_url: submitUrl
+      })
       setSubmitSuccess(true)
-      // Add submission
-      setSubmissions((prev) => [
-        {
-          campaignId: selectedCampaign.id,
-          url: submitUrl,
-          status: "В обработке",
-          date: "Только что"
-        },
-        ...prev
-      ])
+      setSubmissions((prev) => [sub, ...prev])
       setSubmitUrl("")
       setTimeout(() => {
         setSubmitSuccess(false)
         setSelectedCampaign(null)
       }, 1500)
-    }, 1200)
+    } catch (err) {
+      console.error("Failed to submit link:", err)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
-  const handleProfileSave = (e: React.FormEvent) => {
+  const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    setProfileSaved(true)
-    setTimeout(() => setProfileSaved(false), 2000)
+    setProfileSaved(false)
+    
+    const socials = []
+    if (profileTikTok.trim()) {
+      socials.push({ platform: "tiktok", username: profileTikTok.trim() })
+    }
+    if (profileInstagram.trim()) {
+      socials.push({ platform: "instagram", username: profileInstagram.trim() })
+    }
+
+    try {
+      const updatedUser = await api.updateProfile({
+        name: profileName,
+        telegram: profileTelegram,
+        email: profileEmail,
+        wallet_info: profileWallet,
+        gender: profileGender,
+        dob: profileDob,
+        phone: profilePhone,
+        specialization: profileSpecialization,
+        socials
+      })
+      localStorage.setItem("user", JSON.stringify(updatedUser))
+      setProfileSaved(true)
+      setTimeout(() => setProfileSaved(false), 2000)
+    } catch (err) {
+      console.error("Failed to save profile:", err)
+    }
   }
 
   return (
@@ -607,13 +715,13 @@ export default function AppDashboard() {
               <div className="flex items-center justify-between pt-4">
                 <h2 className="text-xl font-bold tracking-tight">Most Paid Out</h2>
                 <span className="text-xs text-neutral-500 font-semibold">
-                  Показано: {filteredCampaigns.length}
+                  Показано: {campaigns.length}
                 </span>
               </div>
 
               {/* Campaigns Grid (matching 2nd photo style) */}
               <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-                {filteredCampaigns.map((c) => {
+                {campaigns.map((c) => {
                   const progressPercentage = Math.round((c.budgetCurrent / c.budgetLimit) * 100)
                   return (
                     <div
@@ -716,7 +824,7 @@ export default function AppDashboard() {
                 })}
               </div>
 
-              {filteredCampaigns.length === 0 && (
+              {campaigns.length === 0 && (
                 <div className="text-center py-20 bg-neutral-900/30 border border-neutral-850 rounded-2xl">
                   <AlertCircle className="w-8 h-8 text-neutral-600 mx-auto mb-3" />
                   <p className="text-sm text-neutral-400">Кампании не найдены по выбранным фильтрам</p>
@@ -736,8 +844,10 @@ export default function AppDashboard() {
                     <span className="text-xs font-semibold">Всего заработано</span>
                     <DollarSign className="w-4 h-4 text-green-500" />
                   </div>
-                  <p className="text-2xl font-bold">$1,500.00</p>
-                  <p className="text-[11px] text-neutral-500">За последние 30 дней</p>
+                  <p className="text-2xl font-bold">
+                    ${profileBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </p>
+                  <p className="text-[11px] text-neutral-500">За все время</p>
                 </div>
 
                 <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-2">
@@ -745,8 +855,10 @@ export default function AppDashboard() {
                     <span className="text-xs font-semibold">В обработке</span>
                     <Play className="w-4 h-4 text-blue-500" />
                   </div>
-                  <p className="text-2xl font-bold">$2,450.00</p>
-                  <p className="text-[11px] text-neutral-500">Ожидает проверки брендом</p>
+                  <p className="text-2xl font-bold">
+                    ${submissions.filter((s: any) => s.status === "pending").reduce((sum: number, s: any) => sum + s.payout_amount, 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </p>
+                  <p className="text-[11px] text-neutral-500">Ожидает проверки брендами</p>
                 </div>
 
                 <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-2">
@@ -754,7 +866,9 @@ export default function AppDashboard() {
                     <span className="text-xs font-semibold">Просмотры</span>
                     <Eye className="w-4 h-4 text-purple-500" />
                   </div>
-                  <p className="text-2xl font-bold">128.4K</p>
+                  <p className="text-2xl font-bold">
+                    {submissions.reduce((sum: number, s: any) => sum + s.views_count, 0).toLocaleString()}
+                  </p>
                   <p className="text-[11px] text-neutral-500">По отправленным роликам</p>
                 </div>
 
@@ -776,36 +890,39 @@ export default function AppDashboard() {
                 </div>
                 <div className="divide-y divide-neutral-850">
                   {submissions.map((sub, idx) => {
-                    const campaign = initialCampaigns.find((c) => c.id === sub.campaignId)
+                    const formattedDate = new Date(sub.submitted_at).toLocaleDateString("ru-RU", {
+                      day: "numeric",
+                      month: "short"
+                    });
+                    const statusText = sub.status === "approved" ? "Одобрено" : sub.status === "rejected" ? "Отклонено" : "В обработке";
+                    const statusClass = sub.status === "approved"
+                      ? "bg-green-500/10 text-green-500 border border-green-500/20"
+                      : sub.status === "rejected"
+                      ? "bg-red-500/10 text-red-500 border border-red-500/20"
+                      : "bg-blue-500/10 text-blue-500 border border-blue-500/20";
                     return (
-                      <div key={idx} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div key={sub.id || idx} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-neutral-800 border border-neutral-700 flex items-center justify-center text-xs font-bold text-neutral-300">
-                            {campaign?.brand.substring(0, 1)}
+                            {(sub.campaign_title || "C").substring(0, 1).toUpperCase()}
                           </div>
                           <div>
-                            <p className="text-sm font-semibold">{campaign?.title || "Неизвестное задание"}</p>
+                            <p className="text-sm font-semibold">{sub.campaign_title || "Неизвестное задание"}</p>
                             <a
-                              href={sub.url}
+                              href={sub.video_url}
                               target="_blank"
                               rel="noreferrer"
                               className="text-xs text-neutral-500 hover:text-white underline truncate block max-w-xs sm:max-w-md"
                             >
-                              {sub.url}
+                              {sub.video_url}
                             </a>
                           </div>
                         </div>
 
                         <div className="flex items-center justify-between sm:justify-end gap-6">
-                          <span className="text-xs text-neutral-500">{sub.date}</span>
-                          <span
-                            className={`px-3 py-1 rounded-full text-xs font-bold ${
-                              sub.status === "Одобрено"
-                                ? "bg-green-500/10 text-green-500 border border-green-500/20"
-                                : "bg-blue-500/10 text-blue-500 border border-blue-500/20"
-                            }`}
-                          >
-                            {sub.status}
+                          <span className="text-xs text-neutral-500">{formattedDate}</span>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${statusClass}`}>
+                            {statusText}
                           </span>
                         </div>
                       </div>
@@ -877,6 +994,93 @@ export default function AppDashboard() {
                     placeholder="Например, Номер телефона для перевода Kaspi"
                     className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      Специализация
+                    </label>
+                    <select
+                      value={profileSpecialization}
+                      onChange={(e) => setProfileSpecialization(e.target.value)}
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    >
+                      <option value="">Не указано</option>
+                      <option value="ugc">UGC Креатор</option>
+                      <option value="clipper">Клиппер</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      Номер телефона
+                    </label>
+                    <input
+                      type="tel"
+                      value={profilePhone}
+                      onChange={(e) => setProfilePhone(e.target.value)}
+                      placeholder="+7 (___) ___-__-__"
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      Пол
+                    </label>
+                    <select
+                      value={profileGender}
+                      onChange={(e) => setProfileGender(e.target.value)}
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    >
+                      <option value="">Не указано</option>
+                      <option value="male">Мужской</option>
+                      <option value="female">Женский</option>
+                      <option value="other">Другой</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      Дата рождения
+                    </label>
+                    <input
+                      type="date"
+                      value={profileDob}
+                      onChange={(e) => setProfileDob(e.target.value)}
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      TikTok Handle
+                    </label>
+                    <input
+                      type="text"
+                      value={profileTikTok}
+                      onChange={(e) => setProfileTikTok(e.target.value)}
+                      placeholder="@username"
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-300 mb-1.5">
+                      Instagram Handle
+                    </label>
+                    <input
+                      type="text"
+                      value={profileInstagram}
+                      onChange={(e) => setProfileInstagram(e.target.value)}
+                      placeholder="@username"
+                      className="w-full px-4 py-3 bg-neutral-850 border border-neutral-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-neutral-700"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-4">
