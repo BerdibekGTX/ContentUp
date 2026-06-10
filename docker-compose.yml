@@ -13,6 +13,11 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d contentup"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -22,6 +27,16 @@ services:
       - "6379:6379"
     volumes:
       - redisdata:/data
+
+  migrations:
+    image: migrate/migrate:v4.17.0
+    container_name: contentup_migrations
+    volumes:
+      - ./services/db/migrations:/migrations
+    command: ["-path=/migrations", "-database=postgres://postgres:postgres@postgres:5432/contentup?sslmode=disable", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   backend:
     build:
@@ -45,9 +60,14 @@ services:
       REDIS_DB: 0
       JWT_SECRET: contentup-secret-key-123456
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
 
 volumes:
   pgdata:
   redisdata:
+

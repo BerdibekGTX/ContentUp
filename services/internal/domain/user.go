@@ -47,6 +47,10 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
+type GoogleLoginRequest struct {
+	IDToken string `json:"id_token" binding:"required"`
+}
+
 type SocialNetworkPayload struct {
 	Platform string `json:"platform" binding:"required"`
 	Username string `json:"username" binding:"required"`
@@ -71,8 +75,10 @@ type UserRepository interface {
 }
 
 type UserUsecase interface {
-	SignUp(ctx context.Context, req *SignUpRequest) (*User, string, error)
-	Login(ctx context.Context, req *LoginRequest) (*User, string, error)
+	SignUp(ctx context.Context, req *SignUpRequest) (user *User, accessToken string, refreshToken string, err error)
+	Login(ctx context.Context, req *LoginRequest) (user *User, accessToken string, refreshToken string, err error)
+	GoogleLogin(ctx context.Context, req *GoogleLoginRequest) (user *User, accessToken string, refreshToken string, err error)
 	GetProfile(ctx context.Context, id string) (*User, error)
 	UpdateProfile(ctx context.Context, id string, req *UpdateProfileRequest) (*User, error)
+	RefreshToken(ctx context.Context, refreshTokenString string) (accessToken string, refreshToken string, err error)
 }

@@ -24,13 +24,13 @@ func (h *CampaignHandler) Create(c *gin.Context) {
 
 	var req domain.CreateCampaignRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
 	campaign, err := h.campaignUsecase.CreateCampaign(c.Request.Context(), brandID.(string), &req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
@@ -42,7 +42,7 @@ func (h *CampaignHandler) GetByID(c *gin.Context) {
 
 	campaign, err := h.campaignUsecase.GetCampaignByID(c.Request.Context(), id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
@@ -59,7 +59,7 @@ func (h *CampaignHandler) List(c *gin.Context) {
 
 	campaigns, err := h.campaignUsecase.ListCampaigns(c.Request.Context(), filters)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 

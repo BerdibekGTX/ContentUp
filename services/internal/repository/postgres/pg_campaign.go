@@ -24,7 +24,7 @@ func (r *pgCampaignRepository) Create(ctx context.Context, c *domain.Campaign) e
 		INSERT INTO campaigns (id, brand_id, title, description, category, status, budget_limit, budget_current, rate, platforms, cover_url, requirements, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 	`
-	_, err := r.pool.Exec(ctx, query,
+	_, err := getExecutor(ctx, r.pool).Exec(ctx, query,
 		c.ID, c.BrandID, c.Title, c.Description, c.Category, c.Status,
 		c.BudgetLimit, c.BudgetCurrent, c.Rate, c.Platforms, c.CoverURL, c.Requirements,
 		c.CreatedAt, c.UpdatedAt,
@@ -43,7 +43,7 @@ func (r *pgCampaignRepository) GetByID(ctx context.Context, id string) (*domain.
 		WHERE c.id = $1
 	`
 	c := &domain.Campaign{}
-	err := r.pool.QueryRow(ctx, query, id).Scan(
+	err := getExecutor(ctx, r.pool).QueryRow(ctx, query, id).Scan(
 		&c.ID, &c.BrandID, &c.Title, &c.Description, &c.Category, &c.Status,
 		&c.BudgetLimit, &c.BudgetCurrent, &c.Rate, &c.Platforms, &c.CoverURL, &c.Requirements,
 		&c.CreatedAt, &c.UpdatedAt,
@@ -51,14 +51,14 @@ func (r *pgCampaignRepository) GetByID(ctx context.Context, id string) (*domain.
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("campaign not found")
+			return nil, fmt.Errorf("%w: campaign not found", domain.ErrNotFound)
 		}
-		return nil, err
+		return nil, fmt.Errorf("campaign repository: get campaign by id: %w", err)
 	}
 
 	// Calculate count of creators who submitted for this campaign
 	countQuery := `SELECT COUNT(DISTINCT creator_id) FROM submissions WHERE campaign_id = $1`
-	_ = r.pool.QueryRow(ctx, countQuery, id).Scan(&c.CreatorsCount)
+	_ = getExecutor(ctx, r.pool).QueryRow(ctx, countQuery, id).Scan(&c.CreatorsCount)
 
 	return c, nil
 }
@@ -68,9 +68,15 @@ func (r *pgCampaignRepository) List(ctx context.Context, filters *domain.Campaig
 		SELECT c.id, c.brand_id, c.title, c.description, c.category, c.status, 
 		       c.budget_limit, c.budget_current, c.rate, c.platforms, c.cover_url, c.requirements,
 		       c.created_at, c.updated_at,
-		       u.name AS brand_name, u.avatar_url AS brand_logo, u.verified AS brand_verified
+		       u.name AS brand_name, u.avatar_url AS brand_logo, u.verified AS brand_verified,
+		       COALESCE(sub.creators_count, 0) AS creators_count
 		FROM campaigns c
 		JOIN users u ON c.brand_id = u.id
+		LEFT JOIN (
+			SELECT campaign_id, COUNT(DISTINCT creator_id) AS creators_count
+			FROM submissions
+			GROUP BY campaign_id
+		) sub ON c.id = sub.campaign_id
 	`
 
 	var args []interface{}
@@ -107,7 +113,7 @@ func (r *pgCampaignRepository) List(ctx context.Context, filters *domain.Campaig
 
 	query += " ORDER BY c.created_at DESC"
 
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := getExecutor(ctx, r.pool).Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +127,7 @@ func (r *pgCampaignRepository) List(ctx context.Context, filters *domain.Campaig
 			&c.BudgetLimit, &c.BudgetCurrent, &c.Rate, &c.Platforms, &c.CoverURL, &c.Requirements,
 			&c.CreatedAt, &c.UpdatedAt,
 			&c.BrandName, &c.BrandLogo, &c.BrandVerified,
+			&c.CreatorsCount,
 		)
 		if err != nil {
 			return nil, err
@@ -132,12 +139,6 @@ func (r *pgCampaignRepository) List(ctx context.Context, filters *domain.Campaig
 		return nil, err
 	}
 
-	// For each campaign, fill creators count
-	for _, c := range campaigns {
-		countQuery := `SELECT COUNT(DISTINCT creator_id) FROM submissions WHERE campaign_id = $1`
-		_ = r.pool.QueryRow(ctx, countQuery, c.ID).Scan(&c.CreatorsCount)
-	}
-
 	return campaigns, nil
 }
 
@@ -147,7 +148,7 @@ func (r *pgCampaignRepository) Update(ctx context.Context, c *domain.Campaign) e
 		SET title = $1, description = $2, category = $3, status = $4, budget_limit = $5, budget_current = $6, rate = $7, platforms = $8, cover_url = $9, requirements = $10, updated_at = $11
 		WHERE id = $12
 	`
-	_, err := r.pool.Exec(ctx, query,
+	_, err := getExecutor(ctx, r.pool).Exec(ctx, query,
 		c.Title, c.Description, c.Category, c.Status, c.BudgetLimit, c.BudgetCurrent, c.Rate, c.Platforms, c.CoverURL, c.Requirements, c.UpdatedAt, c.ID,
 	)
 	return err

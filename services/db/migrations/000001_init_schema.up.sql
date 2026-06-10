@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     reviewed_at TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS idx_submissions_campaign_id ON submissions(campaign_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_creator_id ON submissions(creator_id);
+
 -- Seed default brands
 INSERT INTO users (id, email, password_hash, role, name, telegram, verified, avatar_url)
 VALUES 

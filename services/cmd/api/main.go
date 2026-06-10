@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"contentup-backend/config"
@@ -15,11 +18,22 @@ import (
 )
 
 func main() {
-	log.Println("Starting ContentUp backend...")
+	// Configure structured logging with slog
+	var logHandler slog.Handler
+	if os.Getenv("GO_ENV") == "production" {
+		logHandler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	} else {
+		logHandler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
+	}
+	logger := slog.New(logHandler)
+	slog.SetDefault(logger)
+
+	slog.Info("Starting ContentUp backend...")
 
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
+		slog.Error("Failed to load config", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	ctx := context.Background()
@@ -34,15 +48,12 @@ func main() {
 		cfg.DBSSLMode,
 	)
 	if err != nil {
-		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+		slog.Error("Failed to connect to PostgreSQL", slog.Any("error", err))
+		os.Exit(1)
 	}
-	defer pgPool.Close()
-	log.Println("Connected to PostgreSQL successfully")
+	slog.Info("Connected to PostgreSQL successfully")
 
-	if err := postgres.Migrate(ctx, pgPool); err != nil {
-		log.Fatalf("Failed to run DB migrations: %v", err)
-	}
-	log.Println("Database migrations applied successfully")
+	txManager := postgres.NewPGTxManager(pgPool)
 
 	var cacheRepo redis.CacheRepository
 	cacheRepo, err = redis.NewRedisCacheRepository(
@@ -52,10 +63,10 @@ func main() {
 		cfg.RedisDB,
 	)
 	if err != nil {
-		log.Printf("WARNING: Redis connection failed: %v. Running without cache.", err)
+		slog.Warn("Redis connection failed. Running without cache.", slog.Any("error", err))
 		cacheRepo = nil
 	} else {
-		log.Println("Connected to Redis successfully")
+		slog.Info("Connected to Redis successfully")
 	}
 
 	userRepo := postgres.NewPGUserRepository(pgPool)
@@ -64,7 +75,7 @@ func main() {
 
 	userUC := usecase.NewUserUsecase(userRepo, cfg.JWTSecret)
 	campaignUC := usecase.NewCampaignUsecase(campaignRepo, cacheRepo)
-	submissionUC := usecase.NewSubmissionUsecase(submissionRepo, campaignRepo, userRepo)
+	submissionUC := usecase.NewSubmissionUsecase(submissionRepo, campaignRepo, userRepo, cacheRepo, txManager)
 
 	userHandler := handler.NewUserHandler(userUC)
 	campaignHandler := handler.NewCampaignHandler(campaignUC)
@@ -75,6 +86,7 @@ func main() {
 		CampaignHandler:   campaignHandler,
 		SubmissionHandler: submissionHandler,
 		JWTSecret:         cfg.JWTSecret,
+		AllowedOrigins:    cfg.AllowedOrigins,
 	}
 
 	r := delivery.SetupRouter(routerConfig)
@@ -86,8 +98,39 @@ func main() {
 		WriteTimeout: 15 * time.Second,
 	}
 
-	log.Printf("Server listening on port %s", cfg.Port)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Failed to start server: %v", err)
+	// Setup OS signal listener for Graceful Shutdown
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		slog.Info("Server listening", slog.String("port", cfg.Port))
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("Failed to start server", slog.Any("error", err))
+			os.Exit(1)
+		}
+	}()
+
+	// Block until a shutdown signal is received
+	sig := <-quit
+	slog.Info("Shutting down server gracefully...", slog.String("signal", sig.String()))
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		slog.Error("Server forced to shutdown", slog.Any("error", err))
+		os.Exit(1)
 	}
+
+	if cacheRepo != nil {
+		slog.Info("Closing Redis connection...")
+		if err := cacheRepo.Close(); err != nil {
+			slog.Warn("Error closing Redis connection", slog.Any("error", err))
+		}
+	}
+
+	slog.Info("Closing PostgreSQL connection pool...")
+	pgPool.Close()
+
+	slog.Info("Server exited gracefully")
 }

@@ -24,13 +24,13 @@ func (h *SubmissionHandler) Submit(c *gin.Context) {
 
 	var req domain.SubmitRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
 	submission, err := h.submissionUsecase.Submit(c.Request.Context(), creatorID.(string), &req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
@@ -46,7 +46,7 @@ func (h *SubmissionHandler) ListCreatorSubmissions(c *gin.Context) {
 
 	submissions, err := h.submissionUsecase.ListCreatorSubmissions(c.Request.Context(), creatorID.(string))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
@@ -63,7 +63,7 @@ func (h *SubmissionHandler) ListCampaignSubmissions(c *gin.Context) {
 
 	submissions, err := h.submissionUsecase.ListCampaignSubmissions(c.Request.Context(), brandID.(string), campaignID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
@@ -80,13 +80,13 @@ func (h *SubmissionHandler) Review(c *gin.Context) {
 
 	var req domain.UpdateSubmissionStatusRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 
 	submission, err := h.submissionUsecase.ReviewSubmission(c.Request.Context(), brandID.(string), submissionID, &req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		HandleError(c, err)
 		return
 	}
 

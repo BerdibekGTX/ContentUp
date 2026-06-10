@@ -11,20 +11,33 @@ type RouterConfig struct {
 	CampaignHandler   *handler.CampaignHandler
 	SubmissionHandler *handler.SubmissionHandler
 	JWTSecret         string
+	AllowedOrigins    []string
 }
 
 func SetupRouter(cfg *RouterConfig) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(middleware.LoggerMiddleware())
+	r.Use(middleware.RecoveryMiddleware())
+	r.Use(middleware.TrimJSONStringsMiddleware())
 
 	// CORS Middleware
 	r.Use(func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
+		allowed := false
 		if origin != "" {
-			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
-		} else {
-			c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
+			for _, o := range cfg.AllowedOrigins {
+				if o == origin || o == "*" {
+					allowed = true
+					break
+				}
+			}
 		}
-		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
+
+		if allowed {
+			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
+			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+
 		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, PATCH, DELETE")
 
@@ -43,6 +56,8 @@ func SetupRouter(cfg *RouterConfig) *gin.Engine {
 		{
 			auth.POST("/signup", cfg.UserHandler.SignUp)
 			auth.POST("/login", cfg.UserHandler.Login)
+			auth.POST("/google", cfg.UserHandler.GoogleLogin)
+			auth.POST("/refresh", cfg.UserHandler.RefreshToken)
 		}
 
 		// Authenticated Routes

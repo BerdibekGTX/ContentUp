@@ -269,6 +269,13 @@ export default function AppDashboard() {
   const fetchProfile = async () => {
     try {
       const u = await api.getProfile()
+      
+      if (!u.telegram) {
+        localStorage.setItem("temp_register_name", u.name || "")
+        router.push("/registration")
+        return
+      }
+
       setProfileName(u.name || "")
       setProfileTelegram(u.telegram || "")
       setProfileEmail(u.email || "")

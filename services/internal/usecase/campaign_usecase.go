@@ -48,6 +48,10 @@ func (u *campaignUsecase) CreateCampaign(ctx context.Context, brandID string, re
 		return nil, err
 	}
 
+	if u.cacheRepo != nil {
+		_ = u.cacheRepo.DeletePattern(ctx, "campaign:list:*")
+	}
+
 	return c, nil
 }
 

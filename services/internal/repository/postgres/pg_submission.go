@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"contentup-backend/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -22,7 +23,7 @@ func (r *pgSubmissionRepository) Create(ctx context.Context, s *domain.Submissio
 		INSERT INTO submissions (id, campaign_id, creator_id, video_url, status, views_count, payout_amount, submitted_at, reviewed_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
-	_, err := r.pool.Exec(ctx, query,
+	_, err := getExecutor(ctx, r.pool).Exec(ctx, query,
 		s.ID, s.CampaignID, s.CreatorID, s.VideoURL, s.Status,
 		s.ViewsCount, s.PayoutAmount, s.SubmittedAt, s.ReviewedAt,
 	)
@@ -39,15 +40,15 @@ func (r *pgSubmissionRepository) GetByID(ctx context.Context, id string) (*domai
 		WHERE s.id = $1
 	`
 	s := &domain.Submission{}
-	err := r.pool.QueryRow(ctx, query, id).Scan(
+	err := getExecutor(ctx, r.pool).QueryRow(ctx, query, id).Scan(
 		&s.ID, &s.CampaignID, &s.CreatorID, &s.VideoURL, &s.Status, &s.ViewsCount, &s.PayoutAmount, &s.SubmittedAt, &s.ReviewedAt,
 		&s.CampaignTitle, &s.CreatorName,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("submission not found")
+			return nil, fmt.Errorf("%w: submission not found", domain.ErrNotFound)
 		}
-		return nil, err
+		return nil, fmt.Errorf("submission repository: get submission by id: %w", err)
 	}
 	return s, nil
 }
@@ -62,7 +63,7 @@ func (r *pgSubmissionRepository) ListByCreatorID(ctx context.Context, creatorID 
 		WHERE s.creator_id = $1
 		ORDER BY s.submitted_at DESC
 	`
-	rows, err := r.pool.Query(ctx, query, creatorID)
+	rows, err := getExecutor(ctx, r.pool).Query(ctx, query, creatorID)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func (r *pgSubmissionRepository) ListByCampaignID(ctx context.Context, campaignI
 		WHERE s.campaign_id = $1
 		ORDER BY s.submitted_at DESC
 	`
-	rows, err := r.pool.Query(ctx, query, campaignID)
+	rows, err := getExecutor(ctx, r.pool).Query(ctx, query, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +129,7 @@ func (r *pgSubmissionRepository) Update(ctx context.Context, s *domain.Submissio
 		SET status = $1, views_count = $2, payout_amount = $3, reviewed_at = $4
 		WHERE id = $5
 	`
-	_, err := r.pool.Exec(ctx, query,
+	_, err := getExecutor(ctx, r.pool).Exec(ctx, query,
 		s.Status, s.ViewsCount, s.PayoutAmount, s.ReviewedAt, s.ID,
 	)
 	return err

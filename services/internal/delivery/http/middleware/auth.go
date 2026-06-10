@@ -32,6 +32,12 @@ func AuthMiddleware(secret string) gin.HandlerFunc {
 			return
 		}
 
+		if claims.TokenType != "access" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Only access tokens are allowed"})
+			c.Abort()
+			return
+		}
+
 		c.Set("user_id", claims.UserID)
 		c.Set("role", claims.Role)
 		c.Next()

@@ -1,5 +1,19 @@
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
 
+export class APIError extends Error {
+  status: number;
+  fields?: Record<string, string>;
+  details?: string;
+
+  constructor(message: string, status: number, fields?: Record<string, string>, details?: string) {
+    super(message);
+    this.name = 'APIError';
+    this.status = status;
+    this.fields = fields;
+    this.details = details;
+  }
+}
+
 function getHeaders(): HeadersInit {
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -13,14 +27,84 @@ function getHeaders(): HeadersInit {
   return headers;
 }
 
-export async function request(endpoint: string, options: RequestInit = {}) {
+let refreshPromise: Promise<string> | null = null;
+
+export async function request(endpoint: string, options: RequestInit = {}): Promise<any> {
+  const isAuthRequest = endpoint.includes('/auth/refresh') || 
+                        endpoint.includes('/auth/login') || 
+                        endpoint.includes('/auth/signup') || 
+                        endpoint.includes('/auth/google');
+
+  // If a token refresh is currently in progress, pause non-auth requests and wait for it
+  if (refreshPromise && !isAuthRequest) {
+    try {
+      const token = await refreshPromise;
+      if (!token) {
+        throw new APIError('Unauthorized', 401);
+      }
+      options.headers = {
+        ...options.headers,
+        'Authorization': `Bearer ${token}`
+      };
+    } catch (err) {
+      throw new APIError('Unauthorized', 401);
+    }
+  }
+
   const url = `${BASE_URL}${endpoint}`;
   const headers = { ...getHeaders(), ...options.headers };
-  const response = await fetch(url, { ...options, headers });
+  const response = await fetch(url, { credentials: 'include', ...options, headers });
+
+  if (response.status === 401 && !isAuthRequest) {
+    // Start refresh process if not already running
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        try {
+          const res = await api.refresh();
+          if (res && res.token) {
+            localStorage.setItem('token', res.token);
+            return res.token;
+          } else {
+            localStorage.removeItem('token');
+            if (typeof window !== 'undefined' && window.location.pathname !== '/auth') {
+              window.location.href = '/auth';
+            }
+            return '';
+          }
+        } catch (err) {
+          localStorage.removeItem('token');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/auth') {
+            window.location.href = '/auth';
+          }
+          return '';
+        } finally {
+          refreshPromise = null;
+        }
+      })();
+    }
+
+    const token = await refreshPromise;
+    if (token) {
+      const retryHeaders = { ...headers, 'Authorization': `Bearer ${token}` };
+      return request(endpoint, { ...options, headers: retryHeaders });
+    } else {
+      throw new APIError('Unauthorized', 401);
+    }
+  }
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+    let errorData: any = {};
+    try {
+      errorData = await response.json();
+    } catch (e) {
+      // Ignore JSON parsing error
+    }
+    throw new APIError(
+      errorData.error || `HTTP error! status: ${response.status}`,
+      response.status,
+      errorData.fields,
+      errorData.details
+    );
   }
 
   if (response.status === 204) {
@@ -43,6 +127,19 @@ export const api = {
     return request('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  },
+
+  async googleLogin(idToken: string) {
+    return request('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ id_token: idToken }),
+    });
+  },
+
+  async refresh() {
+    return request('/auth/refresh', {
+      method: 'POST',
     });
   },
 

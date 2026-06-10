@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"contentup-backend/internal/domain"
 	"github.com/jackc/pgx/v5"
@@ -61,7 +62,7 @@ func (r *pgUserRepository) GetByID(ctx context.Context, id string) (*domain.User
 		WHERE id = $1
 	`
 	u := &domain.User{}
-	err := r.pool.QueryRow(ctx, query, id).Scan(
+	err := getExecutor(ctx, r.pool).QueryRow(ctx, query, id).Scan(
 		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Name, &u.Telegram,
 		&u.WalletInfo, &u.Balance, &u.Verified, &u.AvatarURL,
 		&u.Gender, &u.DOB, &u.Phone, &u.Specialization,
@@ -69,15 +70,15 @@ func (r *pgUserRepository) GetByID(ctx context.Context, id string) (*domain.User
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("user not found")
+			return nil, fmt.Errorf("%w: user not found", domain.ErrNotFound)
 		}
-		return nil, err
+		return nil, fmt.Errorf("user repository: get user by id: %w", err)
 	}
 
 	// Fetch socials
 	socials, err := r.getSocials(ctx, u.ID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("user repository: get socials for user %s: %w", u.ID, err)
 	}
 	u.Socials = socials
 
@@ -91,7 +92,7 @@ func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domai
 		WHERE email = $1
 	`
 	u := &domain.User{}
-	err := r.pool.QueryRow(ctx, query, email).Scan(
+	err := getExecutor(ctx, r.pool).QueryRow(ctx, query, email).Scan(
 		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Name, &u.Telegram,
 		&u.WalletInfo, &u.Balance, &u.Verified, &u.AvatarURL,
 		&u.Gender, &u.DOB, &u.Phone, &u.Specialization,
@@ -99,15 +100,15 @@ func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domai
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("user not found")
+			return nil, fmt.Errorf("%w: user not found", domain.ErrNotFound)
 		}
-		return nil, err
+		return nil, fmt.Errorf("user repository: get user by email: %w", err)
 	}
 
 	// Fetch socials
 	socials, err := r.getSocials(ctx, u.ID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("user repository: get socials for user %s: %w", u.ID, err)
 	}
 	u.Socials = socials
 
@@ -115,11 +116,20 @@ func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domai
 }
 
 func (r *pgUserRepository) Update(ctx context.Context, u *domain.User) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
+	exec := getExecutor(ctx, r.pool)
+	
+	_, isTx := exec.(pgx.Tx)
+	var localTx pgx.Tx
+	var err error
+	
+	if !isTx {
+		localTx, err = r.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer localTx.Rollback(ctx)
+		exec = localTx
 	}
-	defer tx.Rollback(ctx)
 
 	// 1. Update user
 	query := `
@@ -127,7 +137,7 @@ func (r *pgUserRepository) Update(ctx context.Context, u *domain.User) error {
 		SET name = $1, telegram = $2, wallet_info = $3, balance = $4, verified = $5, avatar_url = $6, gender = $7, dob = $8, phone = $9, specialization = $10, updated_at = $11
 		WHERE id = $12
 	`
-	_, err = tx.Exec(ctx, query,
+	_, err = exec.Exec(ctx, query,
 		u.Name, u.Telegram, u.WalletInfo, u.Balance, u.Verified, u.AvatarURL,
 		u.Gender, u.DOB, u.Phone, u.Specialization,
 		u.UpdatedAt, u.ID,
@@ -137,7 +147,7 @@ func (r *pgUserRepository) Update(ctx context.Context, u *domain.User) error {
 	}
 
 	// 2. Delete existing socials
-	_, err = tx.Exec(ctx, `DELETE FROM social_networks WHERE user_id = $1`, u.ID)
+	_, err = exec.Exec(ctx, `DELETE FROM social_networks WHERE user_id = $1`, u.ID)
 	if err != nil {
 		return err
 	}
@@ -148,13 +158,16 @@ func (r *pgUserRepository) Update(ctx context.Context, u *domain.User) error {
 			INSERT INTO social_networks (id, user_id, platform, username, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6)
 		`
-		_, err = tx.Exec(ctx, socialQuery, s.ID, u.ID, s.Platform, s.Username, s.CreatedAt, s.UpdatedAt)
+		_, err = exec.Exec(ctx, socialQuery, s.ID, u.ID, s.Platform, s.Username, s.CreatedAt, s.UpdatedAt)
 		if err != nil {
 			return err
 		}
 	}
 
-	return tx.Commit(ctx)
+	if !isTx {
+		return localTx.Commit(ctx)
+	}
+	return nil
 }
 
 func (r *pgUserRepository) getSocials(ctx context.Context, userID string) ([]domain.SocialNetwork, error) {
@@ -163,7 +176,7 @@ func (r *pgUserRepository) getSocials(ctx context.Context, userID string) ([]dom
 		FROM social_networks
 		WHERE user_id = $1
 	`
-	rows, err := r.pool.Query(ctx, query, userID)
+	rows, err := getExecutor(ctx, r.pool).Query(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
