@@ -46,6 +46,8 @@ services:
     restart: always
     ports:
       - "8080:8080"
+    env_file:
+      - ./services/.env
     environment:
       PORT: 8080
       DB_HOST: postgres
@@ -58,7 +60,6 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ""
       REDIS_DB: 0
-      JWT_SECRET: contentup-secret-key-123456
     depends_on:
       postgres:
         condition: service_healthy

@@ -19,13 +19,6 @@ const loginSchema = z.object({
 })
 
 const signupSchema = z.object({
-  name: z.string()
-    .min(1, "Имя обязательно"),
-  telegram: z.string()
-    .min(1, "Telegram username обязателен")
-    .refine((val) => val.trim().startsWith("@"), {
-      message: "Telegram username должен начинаться с @",
-    }),
   email: z.string()
     .min(1, "Электронная почта обязательна")
     .email("Некорректный формат почты"),
@@ -159,19 +152,21 @@ export default function AuthPage() {
         router.push("/app")
       } else {
         const response = await api.signup({
-          name: data.name,
-          telegram: data.telegram,
+          name: "",
+          telegram: "",
           email: data.email,
           password: data.password,
           role: "creator"
         })
-        localStorage.setItem("token", response.token)
-        localStorage.setItem("user", JSON.stringify(response.user))
-        localStorage.setItem("temp_register_name", data.name)
-        router.push("/registration")
+        localStorage.setItem("temp_verify_email", data.email)
+        localStorage.setItem("temp_register_name", "")
+        router.push("/auth/verify")
       }
     } catch (err: any) {
-      if (err instanceof APIError && err.fields) {
+      if (err instanceof APIError && err.status === 403) {
+        localStorage.setItem("temp_verify_email", data.email)
+        router.push("/auth/verify")
+      } else if (err instanceof APIError && err.fields) {
         Object.entries(err.fields).forEach(([key, val]) => {
           setError(key as any, {
             type: "server",
@@ -253,46 +248,7 @@ export default function AuthPage() {
           )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            {!isLogin && (
-              <>
-                <div>
-                  <label className="block text-sm font-semibold text-foreground mb-1.5">
-                    Имя / Псевдоним
-                  </label>
-                  <input
-                    type="text"
-                    {...register("name")}
-                    placeholder="Например, Алишер"
-                    className={`w-full px-4 py-3 bg-muted/50 border rounded-2xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 transition-all ${
-                      errors.name 
-                        ? 'border-red-500/50 focus:ring-red-500/20 focus:border-red-500' 
-                        : 'border-border focus:ring-ring/50 focus:border-border'
-                    }`}
-                  />
-                  {errors.name && (
-                    <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.name.message}</p>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-foreground mb-1.5">
-                    Telegram
-                  </label>
-                  <input
-                    type="text"
-                    {...register("telegram")}
-                    placeholder="@username"
-                    className={`w-full px-4 py-3 bg-muted/50 border rounded-2xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 transition-all ${
-                      errors.telegram 
-                        ? 'border-red-500/50 focus:ring-red-500/20 focus:border-red-500' 
-                        : 'border-border focus:ring-ring/50 focus:border-border'
-                    }`}
-                  />
-                  {errors.telegram && (
-                    <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.telegram.message}</p>
-                  )}
-                </div>
-              </>
-            )}
+
 
             <div>
               <label className="block text-sm font-semibold text-foreground mb-1.5">
@@ -320,7 +276,7 @@ export default function AuthPage() {
                 </label>
                 {isLogin && (
                   <Link
-                    href="#"
+                    href="/auth/forgot-password"
                     className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                   >
                     Забыли пароль?

@@ -15,6 +15,7 @@ import (
 	"contentup-backend/internal/repository/postgres"
 	"contentup-backend/internal/repository/redis"
 	"contentup-backend/internal/usecase"
+	"contentup-backend/pkg/email"
 )
 
 func main() {
@@ -37,6 +38,9 @@ func main() {
 	}
 
 	ctx := context.Background()
+
+	// Start the async email worker pool
+	email.StartEmailWorker(ctx, cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom)
 
 	pgPool, err := postgres.NewPool(
 		ctx,
@@ -73,7 +77,7 @@ func main() {
 	campaignRepo := postgres.NewPGCampaignRepository(pgPool)
 	submissionRepo := postgres.NewPGSubmissionRepository(pgPool)
 
-	userUC := usecase.NewUserUsecase(userRepo, cfg.JWTSecret)
+	userUC := usecase.NewUserUsecase(userRepo, cfg.JWTSecret, cfg.GoogleClientID)
 	campaignUC := usecase.NewCampaignUsecase(campaignRepo, cacheRepo)
 	submissionUC := usecase.NewSubmissionUsecase(submissionRepo, campaignRepo, userRepo, cacheRepo, txManager)
 

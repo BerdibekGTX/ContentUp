@@ -22,18 +22,15 @@ func (h *UserHandler) SignUp(c *gin.Context) {
 		return
 	}
 
-	user, accessToken, refreshToken, err := h.userUsecase.SignUp(c.Request.Context(), &req)
+	user, err := h.userUsecase.SignUp(c.Request.Context(), &req)
 	if err != nil {
 		HandleError(c, err)
 		return
 	}
 
-	// Set refresh token in httpOnly Cookie
-	c.SetCookie("refresh_token", refreshToken, 30*24*3600, "/api/v1/auth", "", false, true)
-
-	c.JSON(http.StatusCreated, gin.H{
-		"user":  user,
-		"token": accessToken,
+	c.JSON(http.StatusOK, gin.H{
+		"message": "registration successful, verification code sent to your email",
+		"user":    user,
 	})
 }
 
@@ -78,6 +75,75 @@ func (h *UserHandler) GoogleLogin(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"user":  user,
 		"token": accessToken,
+	})
+}
+
+type VerifyEmailRequest struct {
+	Email string `json:"email" binding:"required,email"`
+	Code  string `json:"code" binding:"required,len=6"`
+}
+
+func (h *UserHandler) VerifyEmail(c *gin.Context) {
+	var req VerifyEmailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	user, accessToken, refreshToken, err := h.userUsecase.VerifyEmail(c.Request.Context(), req.Email, req.Code)
+	if err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	c.SetCookie("refresh_token", refreshToken, 30*24*3600, "/api/v1/auth", "", false, true)
+
+	c.JSON(http.StatusOK, gin.H{
+		"user":  user,
+		"token": accessToken,
+	})
+}
+
+type ForgotPasswordRequest struct {
+	Email string `json:"email" binding:"required,email"`
+}
+
+func (h *UserHandler) ForgotPassword(c *gin.Context) {
+	var req ForgotPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	if err := h.userUsecase.ForgotPassword(c.Request.Context(), req.Email); err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "if the email exists, a password reset link has been sent",
+	})
+}
+
+type ResetPasswordRequest struct {
+	Token    string `json:"token" binding:"required"`
+	Password string `json:"password" binding:"required,min=6"`
+}
+
+func (h *UserHandler) ResetPassword(c *gin.Context) {
+	var req ResetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	if err := h.userUsecase.ResetPassword(c.Request.Context(), req.Token, req.Password); err != nil {
+		HandleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "password reset successful",
 	})
 }
 

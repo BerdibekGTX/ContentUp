@@ -27,13 +27,14 @@ func (r *pgUserRepository) Create(ctx context.Context, u *domain.User) error {
 
 	// Insert user
 	query := `
-		INSERT INTO users (id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		INSERT INTO users (id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, verification_code, verification_expires_at, reset_token, reset_expires_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 	`
 	_, err = tx.Exec(ctx, query,
 		u.ID, u.Email, u.PasswordHash, u.Role, u.Name, u.Telegram,
 		u.WalletInfo, u.Balance, u.Verified, u.AvatarURL,
 		u.Gender, u.DOB, u.Phone, u.Specialization,
+		u.VerificationCode, u.VerificationExpiresAt, u.ResetToken, u.ResetExpiresAt,
 		u.CreatedAt, u.UpdatedAt,
 	)
 	if err != nil {
@@ -57,7 +58,7 @@ func (r *pgUserRepository) Create(ctx context.Context, u *domain.User) error {
 
 func (r *pgUserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, created_at, updated_at
+		SELECT id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, verification_code, verification_expires_at, reset_token, reset_expires_at, created_at, updated_at
 		FROM users
 		WHERE id = $1
 	`
@@ -66,6 +67,7 @@ func (r *pgUserRepository) GetByID(ctx context.Context, id string) (*domain.User
 		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Name, &u.Telegram,
 		&u.WalletInfo, &u.Balance, &u.Verified, &u.AvatarURL,
 		&u.Gender, &u.DOB, &u.Phone, &u.Specialization,
+		&u.VerificationCode, &u.VerificationExpiresAt, &u.ResetToken, &u.ResetExpiresAt,
 		&u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
@@ -87,7 +89,7 @@ func (r *pgUserRepository) GetByID(ctx context.Context, id string) (*domain.User
 
 func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, created_at, updated_at
+		SELECT id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, verification_code, verification_expires_at, reset_token, reset_expires_at, created_at, updated_at
 		FROM users
 		WHERE email = $1
 	`
@@ -96,6 +98,7 @@ func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domai
 		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Name, &u.Telegram,
 		&u.WalletInfo, &u.Balance, &u.Verified, &u.AvatarURL,
 		&u.Gender, &u.DOB, &u.Phone, &u.Specialization,
+		&u.VerificationCode, &u.VerificationExpiresAt, &u.ResetToken, &u.ResetExpiresAt,
 		&u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
@@ -103,6 +106,37 @@ func (r *pgUserRepository) GetByEmail(ctx context.Context, email string) (*domai
 			return nil, fmt.Errorf("%w: user not found", domain.ErrNotFound)
 		}
 		return nil, fmt.Errorf("user repository: get user by email: %w", err)
+	}
+
+	// Fetch socials
+	socials, err := r.getSocials(ctx, u.ID)
+	if err != nil {
+		return nil, fmt.Errorf("user repository: get socials for user %s: %w", u.ID, err)
+	}
+	u.Socials = socials
+
+	return u, nil
+}
+
+func (r *pgUserRepository) GetByResetToken(ctx context.Context, token string) (*domain.User, error) {
+	query := `
+		SELECT id, email, password_hash, role, name, telegram, wallet_info, balance, verified, avatar_url, gender, dob, phone, specialization, verification_code, verification_expires_at, reset_token, reset_expires_at, created_at, updated_at
+		FROM users
+		WHERE reset_token = $1
+	`
+	u := &domain.User{}
+	err := getExecutor(ctx, r.pool).QueryRow(ctx, query, token).Scan(
+		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Name, &u.Telegram,
+		&u.WalletInfo, &u.Balance, &u.Verified, &u.AvatarURL,
+		&u.Gender, &u.DOB, &u.Phone, &u.Specialization,
+		&u.VerificationCode, &u.VerificationExpiresAt, &u.ResetToken, &u.ResetExpiresAt,
+		&u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: user not found", domain.ErrNotFound)
+		}
+		return nil, fmt.Errorf("user repository: get user by reset token: %w", err)
 	}
 
 	// Fetch socials
@@ -134,13 +168,14 @@ func (r *pgUserRepository) Update(ctx context.Context, u *domain.User) error {
 	// 1. Update user
 	query := `
 		UPDATE users
-		SET name = $1, telegram = $2, wallet_info = $3, balance = $4, verified = $5, avatar_url = $6, gender = $7, dob = $8, phone = $9, specialization = $10, updated_at = $11
-		WHERE id = $12
+		SET name = $1, telegram = $2, wallet_info = $3, balance = $4, verified = $5, avatar_url = $6, gender = $7, dob = $8, phone = $9, specialization = $10, verification_code = $11, verification_expires_at = $12, reset_token = $13, reset_expires_at = $14, password_hash = $15, updated_at = $16
+		WHERE id = $17
 	`
 	_, err = exec.Exec(ctx, query,
 		u.Name, u.Telegram, u.WalletInfo, u.Balance, u.Verified, u.AvatarURL,
 		u.Gender, u.DOB, u.Phone, u.Specialization,
-		u.UpdatedAt, u.ID,
+		u.VerificationCode, u.VerificationExpiresAt, u.ResetToken, u.ResetExpiresAt,
+		u.PasswordHash, u.UpdatedAt, u.ID,
 	)
 	if err != nil {
 		return err

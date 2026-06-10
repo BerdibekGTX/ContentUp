@@ -31,6 +31,7 @@ export default function RegistrationPage() {
   
   // Form States
   const [name, setName] = useState("")
+  const [telegram, setTelegram] = useState("")
   const [role, setRole] = useState<"ugc" | "clipper" | null>(null)
   const [dob, setDob] = useState("")
   const [gender, setGender] = useState<"male" | "female" | "other" | null>(null)
@@ -75,8 +76,14 @@ export default function RegistrationPage() {
       socials.push({ platform: "instagram", username: instagram.trim() });
     }
 
+    let formattedTelegram = telegram.trim();
+    if (formattedTelegram && !formattedTelegram.startsWith("@")) {
+      formattedTelegram = "@" + formattedTelegram;
+    }
+
     const payload = {
       name,
+      telegram: formattedTelegram,
       specialization: role,
       dob,
       gender,
@@ -136,25 +143,37 @@ export default function RegistrationPage() {
       <div className="max-w-md mx-auto w-full flex-1 flex items-center justify-center z-10 my-4">
         <div className="w-full bg-card border border-border rounded-3xl shadow-xl p-8 sm:p-10 transition-all duration-300 min-h-[420px] flex flex-col justify-between">
           
-          {/* STEP 1: Name */}
+          {/* STEP 1: Name & Telegram */}
           {step === 1 && (
-            <div className="space-y-5 animate-scale-badge flex-1 flex flex-col justify-center">
+            <div className="space-y-4 animate-scale-badge flex-1 flex flex-col justify-center">
               <div className="text-center space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto text-foreground">
                   <Sparkles className="w-6 h-6" />
                 </div>
-                <h2 className="text-2xl font-bold text-foreground">Как вас зовут?</h2>
-                <p className="text-muted-foreground text-sm">Пожалуйста, введите ваше имя или псевдоним</p>
+                <h2 className="text-2xl font-bold text-foreground">Давайте познакомимся</h2>
+                <p className="text-muted-foreground text-sm">Пожалуйста, укажите ваши данные</p>
               </div>
-              <div className="pt-2">
-                <input
-                  type="text"
-                  autoFocus
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Имя или никнейм"
-                  className="w-full px-4 py-3.5 bg-muted/50 border border-border rounded-2xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-border transition-all"
-                />
+              <div className="space-y-3 pt-2">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Ваше имя / псевдоним</label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Имя или никнейм"
+                    className="w-full px-4 py-3 bg-muted/50 border border-border rounded-2xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-border transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Telegram username</label>
+                  <input
+                    type="text"
+                    value={telegram}
+                    onChange={(e) => setTelegram(e.target.value)}
+                    placeholder="@username"
+                    className="w-full px-4 py-3 bg-muted/50 border border-border rounded-2xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-border transition-all"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -345,7 +364,7 @@ export default function RegistrationPage() {
               onClick={nextStep}
               disabled={
                 isLoading ||
-                (step === 1 && !name.trim()) ||
+                (step === 1 && (!name.trim() || !telegram.trim())) ||
                 (step === 2 && !role) ||
                 (step === 3 && (!dob || !gender)) ||
                 (step === 4 && !phone.trim())

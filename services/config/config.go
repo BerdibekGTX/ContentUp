@@ -10,19 +10,25 @@ import (
 )
 
 type Config struct {
-	Port          string
-	DBHost        string
-	DBPort        string
-	DBUser        string
-	DBPassword    string
-	DBName        string
-	DBSSLMode     string
-	RedisHost     string
-	RedisPort     string
-	RedisPassword string
-	RedisDB       int
-	JWTSecret     string
+	Port           string
+	DBHost         string
+	DBPort         string
+	DBUser         string
+	DBPassword     string
+	DBName         string
+	DBSSLMode      string
+	RedisHost      string
+	RedisPort      string
+	RedisPassword  string
+	RedisDB        int
+	JWTSecret      string
 	AllowedOrigins []string
+	GoogleClientID string
+	SMTPHost       string
+	SMTPPort       string
+	SMTPUser       string
+	SMTPPass       string
+	SMTPFrom       string
 }
 
 func LoadConfig() (*Config, error) {
@@ -58,6 +64,12 @@ func LoadConfig() (*Config, error) {
 		RedisDB:        redisDB,
 		JWTSecret:      getEnv("JWT_SECRET", "super-secret-key-change-me-in-production"),
 		AllowedOrigins: allowedOrigins,
+		GoogleClientID: getEnv("GOOGLE_CLIENT_ID", ""),
+		SMTPHost:       getEnv("SMTP_HOST", "localhost"),
+		SMTPPort:       getEnv("SMTP_PORT", "1025"),
+		SMTPUser:       getEnv("SMTP_USER", ""),
+		SMTPPass:       getEnv("SMTP_PASS", ""),
+		SMTPFrom:       getEnv("SMTP_FROM", "noreply@contentup.com"),
 	}
 
 	return cfg, nil

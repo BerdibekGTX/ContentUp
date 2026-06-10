@@ -58,6 +58,9 @@ func SetupRouter(cfg *RouterConfig) *gin.Engine {
 			auth.POST("/login", cfg.UserHandler.Login)
 			auth.POST("/google", cfg.UserHandler.GoogleLogin)
 			auth.POST("/refresh", cfg.UserHandler.RefreshToken)
+			auth.POST("/verify", cfg.UserHandler.VerifyEmail)
+			auth.POST("/forgot-password", cfg.UserHandler.ForgotPassword)
+			auth.POST("/reset-password", cfg.UserHandler.ResetPassword)
 		}
 
 		// Authenticated Routes

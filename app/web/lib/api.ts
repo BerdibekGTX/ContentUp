@@ -143,6 +143,27 @@ export const api = {
     });
   },
 
+  async verifyEmail(email: string, code: string) {
+    return request('/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
+  },
+
+  async forgotPassword(email: string) {
+    return request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async resetPassword(token: string, password: string) {
+    return request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+  },
+
   // Profile
   async getProfile() {
     return request('/profile');
